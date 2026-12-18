@@ -1,0 +1,16 @@
+[package]
+name = "dps150-protocol"
+description = "Frames and reports of the FNIRSI DPS-150 power supply's serial protocol"
+keywords = ["dps150", "fnirsi", "power-supply", "serial", "protocol"]
+categories = ["hardware-support", "parser-implementations"]
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true

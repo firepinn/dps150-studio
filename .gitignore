@@ -1,0 +1,5 @@
+/target
+/dist
+
+# Raw build output of the container builds
+/docker/**/build.log

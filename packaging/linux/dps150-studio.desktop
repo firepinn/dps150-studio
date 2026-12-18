@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=DPS150 Studio
+GenericName=Power supply control
+GenericName[de]=Netzteilsteuerung
+GenericName[zh_CN]=电源控制
+GenericName[ru]=Управление блоком питания
+GenericName[pt]=Controle da fonte de alimentação
+GenericName[ja]=電源コントロール
+GenericName[ko]=전원 공급기 제어
+Comment=Control the FNIRSI DPS-150 bench power supply
+Exec=dps150-studio
+Icon=dps150-studio
+Terminal=false
+Categories=Development;Electronics;Engineering;
+Keywords=power supply;PSU;DPS-150;DPS150;FNIRSI;bench;
+StartupWMClass=dps150-studio

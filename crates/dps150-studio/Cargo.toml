@@ -1,0 +1,38 @@
+[package]
+name = "dps150-studio"
+description = "Desktop control for the FNIRSI DPS-150 bench power supply, for Linux and Windows"
+keywords = ["dps150", "fnirsi", "power-supply", "lab", "egui"]
+categories = ["hardware-support", "science"]
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "dps150-studio"
+path = "src/main.rs"
+
+[dependencies]
+dps150-protocol = { path = "../dps150-protocol" }
+eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "persistence"] }
+egui = "0.38"
+egui_plot = "0.39"
+egui_extras = "0.38"
+rust-i18n = "4"
+sys-locale = "0.3"
+serialport = "4.10"
+rust_xlsxwriter = "0.105"
+image = { version = "0.25", default-features = false, features = ["png"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+rfd = "0.17"
+
+[build-dependencies]
+winresource = "0.1"
+
+[lints]
+workspace = true

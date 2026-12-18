@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["crates/dps150-protocol", "crates/dps150-studio"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-only"
+authors = ["firepinn"]
+repository = "https://github.com/firepinn/dps150-studio"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
