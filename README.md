@@ -35,10 +35,10 @@ or supported by FNIRSI.
 
 ## Status
 
-Early. The protocol and the app are tested against a simulated DPS-150
-(`tools/sim_dps150.py`) and by unit tests. Reports from real devices are
-welcome: please open an issue with your firmware and hardware versions (shown
-in the window once connected).
+Early, but it works on a real DPS-150P. The protocol and the app are also
+tested against a simulated DPS-150 (`tools/sim_dps150.py`) and by unit tests.
+Reports from other devices are welcome: please open an issue with your firmware
+and hardware versions (shown in the window once connected).
 
 ## Install
 
