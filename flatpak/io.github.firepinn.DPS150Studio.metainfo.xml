@@ -13,7 +13,7 @@
       FNIRSI DPS-150 bench power supply over USB serial.
     </p>
   </description>
-  <launchable type="desktop-file">io.github.firepinn.DPS150Studio.desktop</launchable>
+  <launchable type="desktop-id">io.github.firepinn.DPS150Studio.desktop</launchable>
   <categories>
     <category>Electronics</category>
   </categories>
