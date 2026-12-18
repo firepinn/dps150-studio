@@ -14,6 +14,10 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends zip \
  && rm -rf /var/lib/apt/lists/*
 
+# appimagetool is itself an AppImage; without FUSE in the image it needs the
+# extract-and-run escape hatch.
+ENV APPIMAGE_EXTRACT_AND_RUN=1
+
 # appimagetool, pinned by its sha256 (the continuous release).
 RUN curl -fsSL -o /usr/local/bin/appimagetool \
       https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
