@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.firepinn.DPS150Studio</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>DPS150 Studio</name>
+  <summary>Control for the FNIRSI DPS-150 bench power supply</summary>
+  <description>
+    <p>
+      Set voltage and current, switch the output, watch live readings and a
+      trace, record to a spreadsheet, run voltage and current sweeps and step
+      sequences, and manage the six memories and the protection limits of the
+      FNIRSI DPS-150 bench power supply over USB serial.
+    </p>
+  </description>
+  <launchable type="desktop-file">io.github.firepinn.DPS150Studio.desktop</launchable>
+  <categories>
+    <category>Electronics</category>
+  </categories>
+  <url type="homepage">https://github.com/firepinn/dps150-studio</url>
+  <provides>
+    <binary>dps150-studio</binary>
+  </provides>
+  <releases>
+    <release version="0.1.1" date="2026-12-18"/>
+  </releases>
+</component>
