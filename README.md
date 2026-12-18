@@ -60,6 +60,21 @@ ports, usually `dialout` (`uucp` on Arch):
 sudo usermod -aG dialout "$USER"   # then log out and in again
 ```
 
+**AppImage.** No install: make `dps150-studio-<version>-x86_64.AppImage`
+executable and run it. It needs FUSE, or run it with `--appimage-extract`
+and execute the extracted `AppRun`.
+
+**Flatpak.** The release carries a `dps150-studio-<version>-x86_64.flatpak`
+bundle:
+
+```sh
+flatpak --user install ./dps150-studio-<version>-x86_64.flatpak
+flatpak run io.github.firepinn.DPS150Studio
+```
+
+A pull request to put it on Flathub is open; until it merges, install the
+bundle from the release as above.
+
 **macOS.** Not tested. It may build from source.
 
 ### Updates
