@@ -34,6 +34,9 @@ jobs:
             mkdir -p \"\$a/usr/bin\" \"\$a/usr/share/applications\" \"\$a/usr/share/icons/hicolor/scalable/apps\"
             cp target/release/dps150-studio \"\$a/usr/bin/\"
             cp packaging/linux/dps150-studio.desktop \"\$a/usr/share/applications/\"
+            # appimagetool reads the desktop file from the AppDir root, named
+            # after the AppImage basename.
+            cp packaging/linux/dps150-studio.desktop \"\$a/dps150-studio-$v-x86_64.desktop\"
             cp crates/dps150-studio/assets/icon/icon.svg \"\$a/usr/share/icons/hicolor/scalable/apps/dps150-studio.svg\"
             cp crates/dps150-studio/assets/icon/icon-256.png \"\$a/dps150-studio.png\"
             cp crates/dps150-studio/assets/icon/icon-256.png \"\$a/.DirIcon\"
