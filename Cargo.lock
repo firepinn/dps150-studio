@@ -697,11 +697,11 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "dps150-protocol"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "dps150-studio"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "dps150-protocol",
