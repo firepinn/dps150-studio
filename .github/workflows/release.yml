@@ -11,50 +11,44 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  linux:
-    runs-on: ubuntu-22.04
+  build:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev
-      - run: cargo build --release --locked -p dps150-studio
-      - name: Package
+      # Both downloads are made in the pinned package image
+      # (docker/package.Dockerfile), the same one ./dev uses locally: the
+      # Linux tarball from the native build, the Windows exe through zigbuild.
+      - name: Build and package
         run: |
-          d=dps150-studio-${GITHUB_REF_NAME#v}-linux-x86_64
-          mkdir -p "$d/icons"
-          cp target/release/dps150-studio packaging/linux/install.sh packaging/linux/dps150-studio.desktop LICENSE README.md "$d/"
-          cp crates/dps150-studio/assets/icon/icon-*.png crates/dps150-studio/assets/icon/icon.svg "$d/icons/"
-          tar czf "$d.tar.gz" "$d"
+          v=${GITHUB_REF_NAME#v}
+          ./dev --image package sh -c "
+            set -eu
+            cargo build --release --locked -p dps150-studio
+            cargo zigbuild --release --locked -p dps150-studio --target x86_64-pc-windows-gnu
+            d=dps150-studio-$v-linux-x86_64
+            mkdir -p \"\$d/icons\"
+            cp target/release/dps150-studio packaging/linux/install.sh packaging/linux/dps150-studio.desktop LICENSE README.md \"\$d/\"
+            cp crates/dps150-studio/assets/icon/icon-*.png crates/dps150-studio/assets/icon/icon.svg \"\$d/icons/\"
+            tar czf \"\$d.tar.gz\" \"\$d\"
+            w=dps150-studio-$v-windows-x86_64
+            mkdir -p \"\$w\"
+            cp target/x86_64-pc-windows-gnu/release/dps150-studio.exe LICENSE README.md \"\$w/\"
+            zip -qr \"\$w.zip\" \"\$w\"
+          "
       - uses: actions/upload-artifact@v4
         with:
-          name: linux
-          path: dps150-studio-*.tar.gz
-
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release --locked -p dps150-studio
-      - name: Package
-        shell: bash
-        run: |
-          d=dps150-studio-${GITHUB_REF_NAME#v}-windows-x86_64
-          mkdir -p "$d"
-          cp target/release/dps150-studio.exe LICENSE README.md "$d/"
-          7z a "$d.zip" "$d"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: dps150-studio-*.zip
+          name: downloads
+          path: |
+            dps150-studio-*.tar.gz
+            dps150-studio-*.zip
 
   publish:
-    needs: [linux, windows]
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
+          name: downloads
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install --locked zipsign@0.3.0
       # The program installs an update only when its archive carries a

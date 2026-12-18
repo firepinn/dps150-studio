@@ -1,0 +1,5 @@
+# The pinned toolchain: rust-version in Cargo.toml is the MSRV, this is what
+# ./dev and the images build with. Bump it deliberately, in its own commit.
+[toolchain]
+channel = "1.95.0"
+components = ["rustfmt", "clippy"]

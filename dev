@@ -1,0 +1,127 @@
+#!/bin/sh
+# Run any build/test/lint/package command inside the DPS150 Studio containers.
+# Nothing is installed on the host: only git and docker (or podman) are needed.
+#
+# Usage:
+#   ./dev cargo fmt --all --check        # build image (default)
+#   ./dev cargo test --workspace         # the tests
+#   ./dev --image package cargo build --release --locked -p dps150-studio
+#   ./dev --image package cargo zigbuild --release --locked \
+#       -p dps150-studio --target x86_64-pc-windows-gnu   # the Windows exe
+#   ./dev --gui cargo run                # forward Wayland/X11 and /dev/dri
+#
+# The image tag is a hash of its Dockerfile plus rust-toolchain.toml, so the
+# image is rebuilt exactly when either changes. Set DEV_ENGINE=podman to use
+# podman instead of docker.
+set -eu
+
+engine=${DEV_ENGINE:-docker}
+image_name=build
+network=
+gui=0
+
+while [ $# -gt 0 ]; do
+    case $1 in
+        --image)   image_name=$2; shift 2 ;;
+        --gui)     gui=1; shift ;;
+        --network) network=$2; shift 2 ;;
+        -h|--help)
+            sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0 ;;
+        --)        shift; break ;;
+        *)         break ;;
+    esac
+done
+if [ $# -eq 0 ]; then
+    echo "usage: ./dev [--image NAME] [--gui] [--network MODE] <command ...>" >&2
+    exit 2
+fi
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+dockerfile=$root/docker/$image_name.Dockerfile
+if [ ! -f "$dockerfile" ]; then
+    echo "./dev: no $dockerfile" >&2
+    exit 1
+fi
+
+# The tag is a short hash of the *contents* of the Dockerfile and the pinned
+# toolchain file, never of their paths, so two checkouts in different folders
+# share one image.
+contents_tag() {
+    cat "$@" | sha256sum | cut -c 1-12
+}
+
+# Builds docker/<name>.Dockerfile as dps150-<name>:<tag> unless it is there,
+# and prints the image. The package image starts from the build image, so its
+# tag covers both files and the build image is made first.
+ensure_image() {
+    name=$1
+    file=$root/docker/$name.Dockerfile
+    inputs="$file $root/rust-toolchain.toml"
+    build_arg=
+    if [ "$name" != build ]; then
+        base=$(ensure_image build)
+        inputs="$root/docker/build.Dockerfile $inputs"
+        build_arg="--build-arg BASE=$base"
+    fi
+    tag=$(contents_tag $inputs)
+    wanted=dps150-$name:$tag
+    if ! $engine image inspect "$wanted" >/dev/null 2>&1; then
+        echo "./dev: building $wanted" >&2
+        $engine build $build_arg -t "$wanted" -f "$file" "$root" >&2
+        # Every change to a Dockerfile or the pinned toolchain leaves another
+        # image behind. The tag just built stays; the others of this name go,
+        # unless a container still uses one. A failed removal never stops a
+        # build.
+        for old in $($engine images --format '{{.Repository}}:{{.Tag}}' \
+            "dps150-$name" 2>/dev/null); do
+            [ "$old" = "$wanted" ] && continue
+            $engine image rm "$old" >/dev/null 2>&1 || true
+        done
+    fi
+    echo "$wanted"
+}
+
+image=$(ensure_image "$image_name")
+
+# Builds go into a named volume so the checkout stays clean and two worktrees
+# can share or separate them (DPS150_TARGET_VOLUME names this one).
+target_volume=${DPS150_TARGET_VOLUME:-dps150-target}
+$engine volume inspect "$target_volume" >/dev/null 2>&1 \
+    || $engine volume create "$target_volume" >/dev/null
+
+# Only attach TTY flags when actually on a terminal (CI and agents have none).
+tty=
+[ -t 0 ] && tty="$tty -i"
+[ -t 1 ] && tty="$tty -t"
+
+extra=
+[ -n "$network" ] && extra="$extra --network $network"
+# The release key signs the update archives; it lives on the host and never in
+# the image, and comes in by name so it stays out of the process list.
+[ -n "${UPDATE_SIGNING_KEY:-}" ] && extra="$extra -e UPDATE_SIGNING_KEY"
+[ -n "${CI:-}" ] && extra="$extra -e CI"
+# In a git worktree `.git` is a file naming a folder inside the main checkout's
+# `.git`, which the container does not see unless it comes in under the same
+# path.
+if [ -f "$root/.git" ]; then
+    common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+    [ -d "$common" ] && extra="$extra -v $common:$common"
+fi
+
+gui_args=
+if [ "$gui" = 1 ]; then
+    gui_args="-e DISPLAY -e WAYLAND_DISPLAY -e XDG_RUNTIME_DIR \
+        -v /tmp/.X11-unix:/tmp/.X11-unix \
+        -v ${XDG_RUNTIME_DIR:-/tmp}:/run/user/$(id -u) \
+        --device /dev/dri"
+fi
+
+# shellcheck disable=SC2086
+exec $engine run --rm $tty \
+    --user "$(id -u):$(id -g)" \
+    -e CARGO_HOME=/cargo -e RUSTUP_HOME=/rustup \
+    -v dps150-cargo:/cargo -v "$target_volume:/work/target" \
+    -v "$root:/work" -w /work \
+    $gui_args $extra \
+    "$image" sh -c "$*"
