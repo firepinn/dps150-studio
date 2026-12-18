@@ -11,7 +11,7 @@ ARG BASE
 FROM ${BASE}
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends zip \
+ && apt-get install -y --no-install-recommends zip file \
  && rm -rf /var/lib/apt/lists/*
 
 # appimagetool is itself an AppImage; without FUSE in the image it needs the
