@@ -14,6 +14,12 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends zip \
  && rm -rf /var/lib/apt/lists/*
 
+# appimagetool, pinned by its sha256 (the continuous release).
+RUN curl -fsSL -o /usr/local/bin/appimagetool \
+      https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage \
+ && echo 'b90f4a8b18967545fda78a445b27680a1642f1ef9488ced28b65398f2be7add2  /usr/local/bin/appimagetool' | sha256sum -c - \
+ && chmod +x /usr/local/bin/appimagetool
+
 # zig, the linker behind cargo-zigbuild, pinned with its checksum.
 RUN curl -fsSL -o /tmp/zig.tar.xz \
       https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz \

@@ -30,11 +30,21 @@ jobs:
             cp target/release/dps150-studio packaging/linux/install.sh packaging/linux/dps150-studio.desktop LICENSE README.md \"\$d/\"
             cp crates/dps150-studio/assets/icon/icon-*.png crates/dps150-studio/assets/icon/icon.svg \"\$d/icons/\"
             tar czf \"\$d.tar.gz\" \"\$d\"
+            a=dps150-studio-$v-x86_64
+            mkdir -p \"\$a/usr/bin\" \"\$a/usr/share/applications\" \"\$a/usr/share/icons/hicolor/scalable/apps\"
+            cp target/release/dps150-studio \"\$a/usr/bin/\"
+            cp packaging/linux/dps150-studio.desktop \"\$a/usr/share/applications/\"
+            cp crates/dps150-studio/assets/icon/icon.svg \"\$a/usr/share/icons/hicolor/scalable/apps/dps150-studio.svg\"
+            cp crates/dps150-studio/assets/icon/icon-256.png \"\$a/dps150-studio.png\"
+            cp crates/dps150-studio/assets/icon/icon-256.png \"\$a/.DirIcon\"
+            appimagetool \"\$a\" \"dps150-studio-$v-x86_64.AppImage\"
           "
       - uses: actions/upload-artifact@v4
         with:
           name: downloads
-          path: dps150-studio-*.tar.gz
+          path: |
+            dps150-studio-*.tar.gz
+            dps150-studio-*.AppImage
 
   publish:
     needs: build
@@ -56,10 +66,11 @@ jobs:
           echo "$UPDATE_SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/update.key"
           for f in dps150-studio-*.tar.gz; do zipsign sign tar "$f" "$RUNNER_TEMP/update.key"; done
           rm "$RUNNER_TEMP/update.key"
-          sha256sum dps150-studio-*.tar.gz > SHA256SUMS
+          sha256sum dps150-studio-*.tar.gz dps150-studio-*.AppImage > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
           files: |
             dps150-studio-*.tar.gz
+            dps150-studio-*.AppImage
             SHA256SUMS
