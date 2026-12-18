@@ -14,5 +14,8 @@ allow = [
     "CC0-1.0",
     "OFL-1.1",
     "Unlicense",
+    # webpki-roots: Mozilla's root certificates, for the update check.
+    "CDLA-Permissive-2.0",
+    "MIT-0",
     "GPL-3.0-only",
 ]

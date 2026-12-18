@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The device layer against a simulated DPS-150 on a pseudo-terminal pair,
 //! and the window run headless.
+// The device tests need a pseudo-terminal pair, which only Unix has; the
+// window tests run everywhere.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -10,6 +13,7 @@ use serialport::SerialPort;
 
 use crate::app::{App, Settings};
 use crate::device::{Device, Link, Notice, SeqState, Step, SweepPlan, Trip};
+use crate::update::State;
 
 /// A device frame: `F0 A1 reg len payload sum`.
 fn reply(r: u8, payload: &[u8]) -> Vec<u8> {
@@ -392,7 +396,78 @@ fn window_draws_in_every_language() {
             run(&ctx, &mut app, Vec::new());
             run(&ctx, &mut app, Vec::new());
         }
+        // Each step of an update, in the About section and the status bar.
+        app.licenses_open = false;
+        app.confirm_update = false;
+        let version = "9.9.9".to_owned();
+        for state in [
+            State::Checking,
+            State::UpToDate,
+            State::Available {
+                version: version.clone(),
+            },
+            State::Installing {
+                version: version.clone(),
+            },
+            State::Installed {
+                version: version.clone(),
+            },
+            State::Unreachable("no network".into()),
+            State::Failed("no signature".into()),
+        ] {
+            app.updater.state = state;
+            // As the status bar's update badge opens it: at About.
+            app.show_about = true;
+            run(&ctx, &mut app, Vec::new());
+        }
     }
+    rust_i18n::set_locale("en");
+}
+
+#[test]
+fn the_updater_finds_the_program_in_the_released_archives() {
+    // The release workflow names each archive's folder after the version
+    // without its "v" and the platform, which is where the updater looks.
+    let workflow = include_str!("../../../.github/workflows/release.yml");
+    for platform in ["linux-x86_64", "windows-x86_64"] {
+        let folder = format!("d=dps150-studio-${{GITHUB_REF_NAME#v}}-{platform}");
+        assert!(workflow.contains(&folder), "{folder}");
+    }
+    assert!(workflow.contains("zipsign sign tar"));
+    assert!(workflow.contains("zipsign sign zip"));
+    assert_eq!(
+        crate::update::ARCHIVE_FOLDER,
+        "dps150-studio-{{ version }}-{{ target }}/{{ bin }}"
+    );
+}
+
+#[test]
+fn the_back_button_leaves_the_licenses_for_the_settings() {
+    let ctx = egui::Context::default();
+    crate::theme::install(&ctx);
+    let mut app = App::with(
+        None,
+        Settings {
+            language: Some("en".into()),
+            ..Default::default()
+        },
+    );
+    app.settings_open = true;
+    app.licenses_open = true;
+    run(&ctx, &mut app, Vec::new());
+    run(
+        &ctx,
+        &mut app,
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert!(!app.licenses_open);
+    assert!(app.settings_open);
     rust_i18n::set_locale("en");
 }
 
@@ -468,4 +543,145 @@ fn typing_a_setpoint_sends_it() {
             .any(|w| w == [proto::HOST, proto::kind::WRITE]),
         "no writes: {sent:02X?}"
     );
+}
+
+/// A stand-in for the GitHub API with one release, v9.9.9, whose Linux
+/// archive is `archive`. Answers until the test ends.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn release_server(archive: Vec<u8>) -> String {
+    use std::io::Read;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let name = "dps150-studio-9.9.9-linux-x86_64.tar.gz";
+    let release = format!(
+        r#"{{"tag_name":"v9.9.9","created_at":"2026-12-01T00:00:00Z","name":"v9.9.9","assets":[{{"name":"{name}","url":"{base}/download/{name}"}}]}}"#
+    );
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                match stream.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => request.extend_from_slice(&buf[..n]),
+                }
+            }
+            let head = String::from_utf8_lossy(&request);
+            let path = head.split_whitespace().nth(1).unwrap_or("");
+            let body: Vec<u8> = if path.ends_with("/releases/latest") {
+                release.clone().into_bytes()
+            } else if path.contains("/releases") {
+                format!("[{release}]").into_bytes()
+            } else if path.starts_with("/download/") {
+                archive.clone()
+            } else {
+                Vec::new()
+            };
+            let status = if body.is_empty() {
+                "404 Not Found"
+            } else {
+                "200 OK"
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(&body);
+        }
+    });
+    base
+}
+
+/// A release archive as the workflow packs it, signed with `key` if given.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn release_archive(program: &[u8], key: Option<&zipsign_api::SigningKey>) -> Vec<u8> {
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::default(),
+    ));
+    let mut header = tar::Header::new_gnu();
+    header.set_size(program.len() as u64);
+    header.set_mode(0o755);
+    header.set_cksum();
+    tar.append_data(
+        &mut header,
+        "dps150-studio-9.9.9-linux-x86_64/dps150-studio",
+        program,
+    )
+    .unwrap();
+    let gz = tar.into_inner().unwrap().finish().unwrap();
+    let Some(key) = key else { return gz };
+    let mut signed = std::io::Cursor::new(Vec::new());
+    zipsign_api::sign::copy_and_sign_tar(
+        &mut std::io::Cursor::new(gz),
+        &mut signed,
+        std::slice::from_ref(key),
+        Some(b"dps150-studio-9.9.9-linux-x86_64.tar.gz"),
+    )
+    .unwrap();
+    signed.into_inner()
+}
+
+/// Checks for and installs v9.9.9 from `archive` over a program that says
+/// "old". Returns the final state and what the program file holds.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn update_from(archive: Vec<u8>, trusted: [u8; 32], dir: &str) -> (State, Vec<u8>) {
+    use crate::update::{Source, Updater};
+    let dir = std::env::temp_dir().join(format!("dps150-update-{}-{dir}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let program = dir.join("dps150-studio");
+    std::fs::write(&program, b"old").unwrap();
+    let mut up = Updater::from(Source {
+        api: release_server(archive),
+        keys: vec![trusted],
+        install_into: Some(program.clone()),
+    });
+    let ctx = egui::Context::default();
+    let settle = |up: &mut Updater| {
+        let end = Instant::now() + Duration::from_secs(20);
+        while up.busy() && Instant::now() < end {
+            up.poll();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    up.check(&ctx);
+    settle(&mut up);
+    assert_eq!(
+        up.state,
+        State::Available {
+            version: "9.9.9".into()
+        }
+    );
+    up.install(&ctx);
+    settle(&mut up);
+    let held = std::fs::read(&program).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    (up.state, held)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn an_update_is_installed_only_with_a_trusted_signature() {
+    let ours = zipsign_api::SigningKey::from_bytes(&[7; 32]);
+    let theirs = zipsign_api::SigningKey::from_bytes(&[9; 32]);
+    let trusted = ours.verifying_key().to_bytes();
+
+    let (state, program) = update_from(release_archive(b"new", Some(&ours)), trusted, "signed");
+    assert_eq!(
+        state,
+        State::Installed {
+            version: "9.9.9".into()
+        }
+    );
+    assert_eq!(program, b"new");
+
+    let (state, program) = update_from(release_archive(b"new", None), trusted, "unsigned");
+    assert!(matches!(state, State::Failed(_)), "{state:?}");
+    assert_eq!(program, b"old");
+
+    let (state, program) = update_from(release_archive(b"new", Some(&theirs)), trusted, "foreign");
+    assert!(matches!(state, State::Failed(_)), "{state:?}");
+    assert_eq!(program, b"old");
 }

@@ -12,6 +12,7 @@ mod export;
 mod licenses;
 mod serial;
 mod theme;
+mod update;
 mod widgets;
 
 #[cfg(test)]

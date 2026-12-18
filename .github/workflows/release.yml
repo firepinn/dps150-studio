@@ -20,7 +20,7 @@ jobs:
       - run: cargo build --release --locked -p dps150-studio
       - name: Package
         run: |
-          d=dps150-studio-${GITHUB_REF_NAME}-linux-x86_64
+          d=dps150-studio-${GITHUB_REF_NAME#v}-linux-x86_64
           mkdir -p "$d/icons"
           cp target/release/dps150-studio packaging/linux/install.sh packaging/linux/dps150-studio.desktop LICENSE README.md "$d/"
           cp crates/dps150-studio/assets/icon/icon-*.png crates/dps150-studio/assets/icon/icon.svg "$d/icons/"
@@ -39,7 +39,7 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          d=dps150-studio-${GITHUB_REF_NAME}-windows-x86_64
+          d=dps150-studio-${GITHUB_REF_NAME#v}-windows-x86_64
           mkdir -p "$d"
           cp target/release/dps150-studio.exe LICENSE README.md "$d/"
           7z a "$d.zip" "$d"
@@ -55,9 +55,25 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install --locked zipsign@0.3.0
+      # The program installs an update only when its archive carries a
+      # signature from this key (crates/dps150-studio/assets/update-key.pub).
+      - name: Sign
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          test -n "$UPDATE_SIGNING_KEY" || { echo "UPDATE_SIGNING_KEY is not set"; exit 1; }
+          umask 077
+          echo "$UPDATE_SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/update.key"
+          for f in dps150-studio-*.tar.gz; do zipsign sign tar "$f" "$RUNNER_TEMP/update.key"; done
+          for f in dps150-studio-*.zip; do zipsign sign zip "$f" "$RUNNER_TEMP/update.key"; done
+          rm "$RUNNER_TEMP/update.key"
+          sha256sum dps150-studio-*.tar.gz dps150-studio-*.zip > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
           files: |
             dps150-studio-*.tar.gz
             dps150-studio-*.zip
+            SHA256SUMS

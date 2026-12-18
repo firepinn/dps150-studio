@@ -15,6 +15,9 @@ accepted = [
     "CC0-1.0",
     "OFL-1.1",
     "Unlicense",
+    # webpki-roots: Mozilla's root certificates, for the update check.
+    "CDLA-Permissive-2.0",
+    "MIT-0",
 ]
 targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnu"]
 ignore-build-dependencies = true

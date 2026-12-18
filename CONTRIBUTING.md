@@ -36,6 +36,16 @@ language. After adding or changing a text in Chinese, Japanese or Korean, run
 `tools/subset_cjk.sh` to rebuild the font subset with the new characters
 (needs Docker).
 
+## Releases
+
+Pushing a tag `v<version>` builds the Linux and Windows archives, signs them
+with [zipsign](https://github.com/Kijewski/zipsign) and drafts a GitHub
+release with a `SHA256SUMS` file. The signing key is the repository secret
+`UPDATE_SIGNING_KEY` (the private key file, base64-encoded); the app trusts
+only the matching public key in `crates/dps150-studio/assets/update-key.pub`.
+An unsigned archive is refused by the updater, so the release fails without
+the secret.
+
 ## Dependencies
 
 After adding or updating a dependency, run `tools/licenses.sh` to regenerate

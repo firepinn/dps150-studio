@@ -3,7 +3,7 @@
 //! sequence tabs, the status line and the settings sheet.
 
 use std::borrow::Cow;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use dps150_protocol::BAUD_RATES;
 use egui::{
@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::device::{Device, Limit, Link, Notice, SeqState, Step, SweepPlan, Trip};
 use crate::theme::{self, AMBER, CANVAS, COOL, FAINT, FAULT, FIELD, INK, MUTED, RULE};
+use crate::update::{self, Updater};
 use crate::widgets::{self, AMPS, Lit, Reading, VOLTS, WATTS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +42,10 @@ pub struct Settings {
     pub from: usize,
     pub to: usize,
     pub tab: Tab,
+    /// Ask GitHub for a newer release once a day.
+    pub check_updates: bool,
+    /// When that was last done, in seconds since 1970.
+    pub last_update_check: u64,
 }
 
 impl Default for Settings {
@@ -75,6 +80,8 @@ impl Default for Settings {
             from: 1,
             to: 10,
             tab: Tab::Trace,
+            check_updates: true,
+            last_update_check: 0,
         }
     }
 }
@@ -92,7 +99,13 @@ pub struct App {
     pub settings_open: bool,
     /// Asking before restarting the device into its update mode.
     pub confirm_update: bool,
+    /// The license list shown in the settings sheet in place of the settings.
     pub licenses_open: bool,
+    pub updater: Updater,
+    /// Open the settings sheet at its About section.
+    pub show_about: bool,
+    /// Start the installed update once the window has closed.
+    restart: bool,
     toasts: Vec<Toast>,
     follow: bool,
 }
@@ -136,7 +149,20 @@ impl App {
             .storage
             .and_then(|st| eframe::get_value(st, eframe::APP_KEY))
             .unwrap_or_default();
-        App::with(Some(cc.egui_ctx.clone()), s)
+        let mut app = App::with(Some(cc.egui_ctx.clone()), s);
+        app.daily_update_check(&cc.egui_ctx);
+        app
+    }
+
+    fn daily_update_check(&mut self, ctx: &egui::Context) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let due = now.saturating_sub(self.s.last_update_check) >= update::CHECK_EVERY.as_secs();
+        if self.s.check_updates && due {
+            self.s.last_update_check = now;
+            self.updater.check(ctx);
+        }
     }
 
     pub fn with(ctx: Option<egui::Context>, s: Settings) -> App {
@@ -152,6 +178,9 @@ impl App {
             settings_open: false,
             confirm_update: false,
             licenses_open: false,
+            updater: Updater::new(),
+            show_about: false,
+            restart: false,
             toasts: Vec::new(),
             follow: true,
         };
@@ -193,6 +222,7 @@ impl App {
         let steps = self.s.steps.clone();
         self.dev.tick(&steps);
         self.take_notices();
+        self.updater.poll();
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.key_pressed(Key::F12))
             && ctx.memory(|m| m.focused().is_none())
@@ -232,9 +262,6 @@ impl App {
         }
         if self.confirm_update {
             self.confirm_update_mode(&ctx);
-        }
-        if self.licenses_open {
-            self.licenses(&ctx);
         }
         self.show_toasts(&ctx);
         ctx.request_repaint_after(self.dev.next_wakeup().min(Duration::from_millis(500)));
@@ -390,6 +417,21 @@ impl App {
                 );
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if let update::State::Available { version } = &self.updater.state {
+                    let badge = egui::Button::new(
+                        RichText::new(t!("upd.badge", version = version))
+                            .font(theme::label_strong(12.5))
+                            .color(AMBER),
+                    )
+                    .frame(false);
+                    if ui.add(badge).clicked() {
+                        self.settings_open = true;
+                        self.show_about = true;
+                    }
+                    ui.add_space(10.0);
+                    widgets::rule(ui, true);
+                    ui.add_space(10.0);
+                }
                 let tripped = r.trip != Trip::None;
                 let (text, color) = if !on {
                     ("–".to_owned(), MUTED)
@@ -1139,40 +1181,96 @@ impl App {
 
     /// Every license the program is distributed under, one line per row so
     /// only the visible part is laid out.
-    fn licenses(&mut self, ctx: &egui::Context) {
+    /// The license texts, in the settings sheet in place of the settings.
+    /// Returns whether Back was pressed.
+    fn license_page(&mut self, ui: &mut Ui, ctx: &egui::Context) -> bool {
         let lines = crate::licenses::lines();
-        let modal = egui::Modal::new(Id::unique("licenses")).frame(
-            Frame::new()
-                .fill(theme::PANEL)
-                .stroke(Stroke::new(1.0, RULE))
-                .corner_radius(CornerRadius::same(12))
-                .inner_margin(Margin::same(22)),
-        );
-        let resp = modal.show(ctx, |ui| {
-            let size = ctx.content_rect().size();
-            ui.set_width((size.x - 160.0).clamp(420.0, 860.0));
-            ui.label(heading(t!("about.licenses_title")));
-            ui.add_space(8.0);
-            let font = theme::mono(12.0);
-            let row = ui.fonts_mut(|f| f.row_height(&font));
-            egui::ScrollArea::both()
-                .max_height(size.y - 220.0)
-                .auto_shrink([false, false])
-                .show_rows(ui, row, lines.len(), |ui, range| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for line in &lines[range] {
-                        ui.label(RichText::new(*line).font(font.clone()).color(MUTED));
-                    }
+        let size = ctx.content_rect().size();
+        ui.set_width((size.x - 160.0).clamp(420.0, 860.0));
+        let back = ui.button(format!("‹  {}", t!("about.back"))).clicked();
+        ui.add_space(10.0);
+        ui.label(heading(t!("about.licenses_title")));
+        ui.add_space(8.0);
+        let font = theme::mono(12.0);
+        let row = ui.fonts_mut(|f| f.row_height(&font));
+        egui::ScrollArea::both()
+            .id_salt("licenses")
+            .max_height(size.y - 220.0)
+            .auto_shrink([false, false])
+            .show_rows(ui, row, lines.len(), |ui, range| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for line in &lines[range] {
+                    ui.label(RichText::new(*line).font(font.clone()).color(MUTED));
+                }
+            });
+        back
+    }
+
+    /// Where the program stands against its latest release, and what can be
+    /// done about it.
+    fn updates(&mut self, ui: &mut Ui) {
+        use update::State;
+        let ctx = ui.ctx().clone();
+        let note = |ui: &mut Ui, text: Cow<'_, str>, color: Color32| {
+            ui.label(RichText::new(text).font(theme::label(13.5)).color(color));
+        };
+        match self.updater.state.clone() {
+            State::Idle => {}
+            State::Checking => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    note(ui, t!("upd.checking"), MUTED);
                 });
-            ui.add_space(12.0);
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                ui.add(primary(t!("settings.close"))).clicked()
-            })
-            .inner
-        });
-        if resp.inner || resp.should_close() {
-            self.licenses_open = false;
+            }
+            State::UpToDate => note(ui, t!("upd.latest"), MUTED),
+            State::Available { version } => {
+                note(ui, t!("upd.available", version = version), AMBER);
+                if update::can_install() {
+                    if ui.add(primary(t!("upd.install"))).clicked() {
+                        self.updater.install(&ctx);
+                    }
+                } else {
+                    ui.hyperlink_to(t!("upd.download"), update::RELEASES_URL);
+                }
+            }
+            State::Installing { version } => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    note(ui, t!("upd.installing", version = version), MUTED);
+                });
+            }
+            State::Installed { version } => {
+                note(ui, t!("upd.installed", version = version), INK);
+                if ui.add(primary(t!("upd.restart"))).clicked() {
+                    self.restart = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+            State::Unreachable(error) => {
+                ui.label(
+                    RichText::new(t!("upd.unreachable"))
+                        .font(theme::label(13.5))
+                        .color(MUTED),
+                )
+                .on_hover_text(error);
+            }
+            State::Failed(error) => {
+                note(ui, t!("upd.failed"), FAULT);
+                ui.label(RichText::new(error).font(theme::label(12.5)).color(FAINT));
+                ui.hyperlink_to(t!("upd.download"), update::RELEASES_URL);
+            }
         }
+        let settled = matches!(
+            self.updater.state,
+            State::Idle | State::UpToDate | State::Unreachable(_) | State::Failed(_)
+        );
+        if settled && ui.button(t!("upd.check")).clicked() {
+            self.s.last_update_check = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            self.updater.check(&ctx);
+        }
+        ui.checkbox(&mut self.s.check_updates, t!("upd.auto"));
     }
 
     /// The last word before the device leaves normal operation.
@@ -1224,7 +1322,11 @@ impl App {
                 .corner_radius(CornerRadius::same(12))
                 .inner_margin(Margin::same(26)),
         );
+        let licenses = self.licenses_open;
         let resp = modal.show(ctx, |ui| {
+            if licenses {
+                return self.license_page(ui, ctx);
+            }
             ui.set_width(560.0);
             let max_h = ctx.content_rect().height() - 180.0;
             egui::ScrollArea::vertical()
@@ -1359,6 +1461,9 @@ impl App {
                         self.confirm_update = true;
                     }
                     section(ui);
+                    if std::mem::take(&mut self.show_about) {
+                        ui.scroll_to_cursor(Some(Align::Min));
+                    }
                     ui.label(heading(t!("settings.about")));
                     ui.add_space(4.0);
                     egui::Grid::new("about")
@@ -1380,6 +1485,14 @@ impl App {
                             ui.end_row();
                             ui.label(muted(t!("about.source")));
                             ui.hyperlink_to(crate::SOURCE_LABEL, crate::SOURCE_URL);
+                            ui.end_row();
+                            ui.vertical(|ui| {
+                                ui.add(
+                                    egui::Label::new(muted(t!("upd.label")))
+                                        .wrap_mode(egui::TextWrapMode::Extend),
+                                )
+                            });
+                            ui.vertical(|ui| self.updates(ui));
                             ui.end_row();
                         });
                     ui.add_space(8.0);
@@ -1415,8 +1528,14 @@ impl App {
             })
             .inner
         });
+        // Back, Escape or a click beside the sheet leave the licenses for
+        // the settings; on the settings they close the sheet.
         if resp.inner || resp.should_close() {
-            self.settings_open = false;
+            if licenses {
+                self.licenses_open = false;
+            } else {
+                self.settings_open = false;
+            }
         }
     }
 
@@ -1484,5 +1603,9 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.dev.disconnect();
+        if self.restart {
+            // Only returns when the new version could not be started.
+            eprintln!("{}", update::restart());
+        }
     }
 }

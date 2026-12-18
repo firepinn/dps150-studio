@@ -8,3 +8,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN rustup component add rustfmt clippy && rustup target add x86_64-pc-windows-gnu
 # Third-party license listing (tools/licenses.sh)
 RUN cargo install --locked --features cli cargo-about
+# Signing release archives for the in-app updater (zipsign)
+RUN cargo install --locked zipsign

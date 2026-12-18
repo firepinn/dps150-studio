@@ -28,6 +28,7 @@ or supported by FNIRSI.
   drive for FNIRSI's firmware file).
 - English, 中文, Deutsch, Русский, Português, 日本語 and 한국어; it follows
   the system language and can be changed in the settings.
+- Updates itself from the GitHub releases, after you press **Install update**.
 
 ## Status
 
@@ -56,6 +57,16 @@ driver built in; the DPS-150 appears as a COM port. The executable is not
 signed, so SmartScreen may ask for confirmation the first time.
 
 **macOS.** Not tested. It may build from source.
+
+### Updates
+
+Once a day the app asks GitHub whether there is a newer release; nothing else
+is sent. A newer version shows up in the status bar and under **Settings ›
+About**. **Install update** downloads the archive for your system, checks its
+signature against the key built into the app (`crates/dps150-studio/assets/update-key.pub`) and
+replaces the program; the new version runs after a restart. An archive without
+a valid signature is not installed. Turn the daily check off in the same
+place.
 
 ## Using it
 
