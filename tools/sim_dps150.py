@@ -93,7 +93,7 @@ def handle(cmd, reg, payload):
         elif reg == 223:
             out += frame(223, b"V1.0")
         elif reg == 224:
-            out += frame(224, b"V1.2")
+            out += frame(224, b"V1.6")
     elif cmd == 0xB1:
         if reg in (193, 194) and len(payload) == 4:
             state["set_v" if reg == 193 else "set_a"] = struct.unpack("<f", payload)[0]
