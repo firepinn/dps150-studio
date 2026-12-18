@@ -27,7 +27,8 @@ cargo run -p dps150-studio                     # then connect to /tmp/ttyDPS
 `crates/dps150-protocol` holds what is known about the wire format. When you
 add a register or field, say where the knowledge comes from (a public
 document, or a capture from your own device) and add a test with the bytes.
-Do not contribute code or text taken from FNIRSI's software.
+Do not contribute code or text taken from other programs or documentation
+without naming the source.
 
 ## Translations
 

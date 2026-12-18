@@ -34,5 +34,5 @@ RUN apt-get update \
 
 RUN rustup component add rustfmt clippy \
  && rustup target add x86_64-pc-windows-gnu \
- && cargo binstall --no-confirm cargo-deny@0.20.2 \
+ && cargo install --locked --version 0.20.2 cargo-deny \
  && cargo install --locked --version 0.9.3 --features cli cargo-about

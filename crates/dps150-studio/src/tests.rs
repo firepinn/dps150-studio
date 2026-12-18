@@ -428,13 +428,11 @@ fn window_draws_in_every_language() {
 fn the_updater_finds_the_program_in_the_released_archives() {
     // The release workflow names each archive's folder after the version
     // without its "v" and the platform, which is where the updater looks.
+    // Only the Linux archive is published until the Windows exe is tested.
     let workflow = include_str!("../../../.github/workflows/release.yml");
-    for platform in ["linux-x86_64", "windows-x86_64"] {
-        let folder = format!("d=dps150-studio-${{GITHUB_REF_NAME#v}}-{platform}");
-        assert!(workflow.contains(&folder), "{folder}");
-    }
+    let folder = "d=dps150-studio-$v-linux-x86_64";
+    assert!(workflow.contains(folder), "{folder}");
     assert!(workflow.contains("zipsign sign tar"));
-    assert!(workflow.contains("zipsign sign zip"));
     assert_eq!(
         crate::update::ARCHIVE_FOLDER,
         "dps150-studio-{{ version }}-{{ target }}/{{ bin }}"

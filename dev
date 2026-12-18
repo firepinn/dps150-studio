@@ -85,10 +85,18 @@ ensure_image() {
 image=$(ensure_image "$image_name")
 
 # Builds go into a named volume so the checkout stays clean and two worktrees
-# can share or separate them (DPS150_TARGET_VOLUME names this one).
+# can share or separate them (DPS150_TARGET_VOLUME names this one). New
+# volumes start root-owned; the container runs as the caller, so each one is
+# chowned to the caller the first time it is made.
+ensure_volume() {
+    $engine volume inspect "$1" >/dev/null 2>&1 && return 0
+    $engine volume create "$1" >/dev/null
+    $engine run --rm --user 0:0 -v "$1:/to" --entrypoint sh "$image" \
+        -c "chown $(id -u):$(id -g) /to" >&2
+}
 target_volume=${DPS150_TARGET_VOLUME:-dps150-target}
-$engine volume inspect "$target_volume" >/dev/null 2>&1 \
-    || $engine volume create "$target_volume" >/dev/null
+ensure_volume dps150-cargo
+ensure_volume "$target_volume"
 
 # Only attach TTY flags when actually on a terminal (CI and agents have none).
 tty=
@@ -120,8 +128,9 @@ fi
 # shellcheck disable=SC2086
 exec $engine run --rm $tty \
     --user "$(id -u):$(id -g)" \
-    -e CARGO_HOME=/cargo -e RUSTUP_HOME=/rustup \
-    -v dps150-cargo:/cargo -v "$target_volume:/work/target" \
+    -e CARGO_HOME=/cargo \
+    -v dps150-cargo:/cargo \
+    -v "$target_volume:/work/target" \
     -v "$root:/work" -w /work \
     $gui_args $extra \
-    "$image" sh -c "$*"
+    "$image" "$@"

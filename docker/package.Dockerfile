@@ -22,5 +22,5 @@ RUN curl -fsSL -o /tmp/zig.tar.xz \
  && ln -s /opt/zig-x86_64-linux-0.16.0/zig /usr/local/bin/zig \
  && rm /tmp/zig.tar.xz
 
-RUN cargo binstall --no-confirm --locked cargo-zigbuild@0.24.1 \
+RUN cargo install --locked --version 0.24.1 cargo-zigbuild \
  && cargo install --locked --version 0.3.0 zipsign

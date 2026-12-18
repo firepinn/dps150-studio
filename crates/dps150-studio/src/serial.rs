@@ -89,35 +89,36 @@ impl Serial {
             std::thread::Builder::new()
                 .name("serial-reader".into())
                 .spawn(move || {
-                let mut buf = vec![0u8; 4096];
-                while flag.load(Ordering::SeqCst) {
-                    match reader.read(&mut buf) {
-                        // Nothing yet (some drivers say so instead of timing out).
-                        Ok(0) => std::thread::sleep(READ_TIMEOUT),
-                        Ok(n) => {
-                            if tx.send(buf[..n].to_vec()).is_err() {
+                    let mut buf = vec![0u8; 4096];
+                    while flag.load(Ordering::SeqCst) {
+                        match reader.read(&mut buf) {
+                            // Nothing yet (some drivers say so instead of timing out).
+                            Ok(0) => std::thread::sleep(READ_TIMEOUT),
+                            Ok(n) => {
+                                if tx.send(buf[..n].to_vec()).is_err() {
+                                    break;
+                                }
+                                if let Some(w) = &wake {
+                                    w.request_repaint();
+                                }
+                            }
+                            Err(e)
+                                if matches!(
+                                    e.kind(),
+                                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted
+                                ) => {}
+                            Err(_) => {
+                                // The device went away.
+                                flag.store(false, Ordering::SeqCst);
+                                if let Some(w) = &wake {
+                                    w.request_repaint();
+                                }
                                 break;
                             }
-                            if let Some(w) = &wake {
-                                w.request_repaint();
-                            }
-                        }
-                        Err(e)
-                            if matches!(
-                                e.kind(),
-                                std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted
-                            ) => {}
-                        Err(_) => {
-                            // The device went away.
-                            flag.store(false, Ordering::SeqCst);
-                            if let Some(w) = &wake {
-                                w.request_repaint();
-                            }
-                            break;
                         }
                     }
-                }
-            })?);
+                })?,
+        );
         self.alive = alive;
         self.port = Some(port);
         Ok(())

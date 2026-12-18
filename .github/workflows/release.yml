@@ -15,32 +15,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Both downloads are made in the pinned package image
-      # (docker/package.Dockerfile), the same one ./dev uses locally: the
-      # Linux tarball from the native build, the Windows exe through zigbuild.
+      # Both downloads would be made in the pinned package image
+      # (docker/package.Dockerfile), the same one ./dev uses locally; only
+      # the Linux tarball is published until the Windows exe has been
+      # tested on Windows.
       - name: Build and package
         run: |
           v=${GITHUB_REF_NAME#v}
           ./dev --image package sh -c "
             set -eu
             cargo build --release --locked -p dps150-studio
-            cargo zigbuild --release --locked -p dps150-studio --target x86_64-pc-windows-gnu
             d=dps150-studio-$v-linux-x86_64
             mkdir -p \"\$d/icons\"
             cp target/release/dps150-studio packaging/linux/install.sh packaging/linux/dps150-studio.desktop LICENSE README.md \"\$d/\"
             cp crates/dps150-studio/assets/icon/icon-*.png crates/dps150-studio/assets/icon/icon.svg \"\$d/icons/\"
             tar czf \"\$d.tar.gz\" \"\$d\"
-            w=dps150-studio-$v-windows-x86_64
-            mkdir -p \"\$w\"
-            cp target/x86_64-pc-windows-gnu/release/dps150-studio.exe LICENSE README.md \"\$w/\"
-            zip -qr \"\$w.zip\" \"\$w\"
           "
       - uses: actions/upload-artifact@v4
         with:
           name: downloads
-          path: |
-            dps150-studio-*.tar.gz
-            dps150-studio-*.zip
+          path: dps150-studio-*.tar.gz
 
   publish:
     needs: build
@@ -61,13 +55,11 @@ jobs:
           umask 077
           echo "$UPDATE_SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/update.key"
           for f in dps150-studio-*.tar.gz; do zipsign sign tar "$f" "$RUNNER_TEMP/update.key"; done
-          for f in dps150-studio-*.zip; do zipsign sign zip "$f" "$RUNNER_TEMP/update.key"; done
           rm "$RUNNER_TEMP/update.key"
-          sha256sum dps150-studio-*.tar.gz dps150-studio-*.zip > SHA256SUMS
+          sha256sum dps150-studio-*.tar.gz > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
           files: |
             dps150-studio-*.tar.gz
-            dps150-studio-*.zip
             SHA256SUMS

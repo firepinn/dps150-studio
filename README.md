@@ -1,11 +1,14 @@
 # DPS150 Studio
 
-Desktop control for the **FNIRSI DPS-150** bench power supply, for **Linux and
-Windows**. Set voltage and current, switch the output, watch live readings and
-a trace, record to Excel, run voltage/current sweeps and step sequences, and
-manage the memories and protection limits, from one window.
+Open-source control software for the **FNIRSI DPS-150** (DPS150) bench power
+supply, for **Linux** over USB serial. Set voltage and current,
+switch the output, watch live readings and a trace, record to Excel, run
+voltage/current sweeps and step sequences, and manage the memories and
+protection limits, from one window.
 
 ![DPS150 Studio connected to a DPS-150](docs/screenshot.png)
+
+![Output on, with a live trace of voltage and current](docs/screenshot-output.png)
 
 DPS150 Studio is an independent open-source project. It is not made, endorsed
 or supported by FNIRSI.
@@ -42,6 +45,12 @@ in the window once connected).
 Download a release from the
 [releases page](https://github.com/firepinn/dps150-studio/releases).
 
+Only the Linux release is published for now. The Windows build
+infrastructure is in the repository — the pinned container image in
+`docker/` cross-compiles `dps150-studio.exe` with `cargo zigbuild` — but it
+is not deployed to a release yet, and the executable has not been tested on
+Windows.
+
 **Linux.** Unpack the archive and run `./install.sh`. It puts `dps150-studio`
 in `~/.local/bin` and adds the menu entry and icons (`./install.sh
 --uninstall` removes them). The DPS-150 appears as `/dev/ttyACM0` or similar.
@@ -51,10 +60,6 @@ ports, usually `dialout` (`uucp` on Arch):
 ```sh
 sudo usermod -aG dialout "$USER"   # then log out and in again
 ```
-
-**Windows.** Run `dps150-studio.exe`. Windows 10 and 11 have the USB serial
-driver built in; the DPS-150 appears as a COM port. The executable is not
-signed, so SmartScreen may ask for confirmation the first time.
 
 **macOS.** Not tested. It may build from source.
 
@@ -102,11 +107,8 @@ cargo build --release            # target/release/dps150-studio
 cargo test --workspace
 ```
 
-Windows builds natively with `cargo build --release`, or cross-compile from
-Linux with MinGW: `rustup target add x86_64-pc-windows-gnu` and
-`cargo build --release --target x86_64-pc-windows-gnu`.
-
-A Docker build environment with all of this is in `docker/Dockerfile`:
+A containerized build environment with all of this is in `docker/`, run
+through `./dev`:
 
 ```sh
 docker build -t dps150-build docker/
