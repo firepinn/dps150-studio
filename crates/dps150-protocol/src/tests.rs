@@ -68,6 +68,9 @@ fn memory_registers() {
     assert_eq!(memory_register(1, true), 0xC5);
     assert_eq!(memory_register(1, false), 0xC6);
     assert_eq!(memory_register(6, false), 0xD0);
+    // Slots outside 1..=6 clamp instead of wrapping.
+    assert_eq!(memory_register(0, true), memory_register(1, true));
+    assert_eq!(memory_register(255, false), memory_register(6, false));
 }
 
 #[test]

@@ -268,7 +268,7 @@ impl Device {
     /// Opens the port, starts the session and asks for the device's status.
     pub fn connect(&mut self, port: &str, baud: u32) {
         self.disconnect();
-        if !self.serial.open(port, baud) {
+        if self.serial.open(port, baud).is_err() {
             self.notices.push_back(Notice::ConnectFailed);
             return;
         }

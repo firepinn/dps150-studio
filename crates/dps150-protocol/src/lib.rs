@@ -148,7 +148,11 @@ pub fn checksum(register: u8, payload: &[u8]) -> u8 {
 
 /// A host frame. Payloads are at most 255 bytes; every command here is short.
 pub fn frame(kind: u8, register: u8, payload: &[u8]) -> Vec<u8> {
-    debug_assert!(payload.len() <= 255);
+    assert!(
+        payload.len() <= 255,
+        "frame payload is {} bytes, the length byte holds 255",
+        payload.len()
+    );
     let mut f = Vec::with_capacity(payload.len() + 5);
     f.extend_from_slice(&[HOST, kind, register, payload.len() as u8]);
     f.extend_from_slice(payload);
@@ -210,9 +214,10 @@ pub fn set_limit(limit: Limit, value: f32) -> Vec<u8> {
     write_f32(limit.register(), value)
 }
 
-/// The register of memory `slot` (1..=6), voltage or current.
+/// The register of memory `slot` (1..=6), voltage or current. A slot outside
+/// 1..=6 is clamped into range, so the register can never wrap.
 pub fn memory_register(slot: u8, volts: bool) -> u8 {
-    debug_assert!((1..=6).contains(&slot));
+    let slot = slot.clamp(1, 6);
     reg::MEMORY + (slot - 1) * 2 + u8::from(!volts)
 }
 

@@ -67,32 +67,28 @@ impl Serial {
         self.port.is_some() && self.alive.load(Ordering::SeqCst)
     }
 
-    pub fn open(&mut self, port_name: &str, baud_rate: u32) -> bool {
+    pub fn open(&mut self, port_name: &str, baud_rate: u32) -> std::io::Result<()> {
         self.close();
         self.port_name = port_name.to_owned();
         self.baud_rate = baud_rate;
-        let opened = serialport::new(port_name, baud_rate)
+        let mut port = serialport::new(port_name, baud_rate)
             .data_bits(DataBits::Eight)
             .parity(Parity::None)
             .stop_bits(StopBits::One)
             .timeout(READ_TIMEOUT)
-            .open();
-        let Ok(mut port) = opened else {
-            return false;
-        };
+            .open()?;
         // Some USB serial devices only send with RTS raised; a port without
         // the line (a pty) ignores it.
         let _ = port.write_request_to_send(true);
-        let Ok(mut reader) = port.try_clone() else {
-            return false;
-        };
+        let mut reader = port.try_clone()?;
         let alive = Arc::new(AtomicBool::new(true));
         let flag = alive.clone();
         let tx = self.tx.clone();
         let wake = self.wake.clone();
-        self.reader = std::thread::Builder::new()
-            .name("serial-reader".into())
-            .spawn(move || {
+        self.reader = Some(
+            std::thread::Builder::new()
+                .name("serial-reader".into())
+                .spawn(move || {
                 let mut buf = vec![0u8; 4096];
                 while flag.load(Ordering::SeqCst) {
                     match reader.read(&mut buf) {
@@ -121,14 +117,10 @@ impl Serial {
                         }
                     }
                 }
-            })
-            .ok();
-        if self.reader.is_none() {
-            return false;
-        }
+            })?);
         self.alive = alive;
         self.port = Some(port);
-        true
+        Ok(())
     }
 
     pub fn close(&mut self) {
