@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/dps150-protocol", "crates/dps150-device", "crates/dps150-studio", "crates/dps150-mcp"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-only"
