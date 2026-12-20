@@ -1,0 +1,71 @@
+name: Flatpak
+
+# Builds the Flatpak bundle from flatpak/io.github.firepinn.DPS150Studio.yml
+# the way Flathub does: offline, from the tag the manifest names and the
+# crates in flatpak/cargo-sources.json. The release workflow calls this for
+# each release; run it by hand with a release tag to attach the bundle to
+# that release.
+
+on:
+  push:
+    branches: [master]
+    paths: ["flatpak/**", ".github/workflows/flatpak.yml"]
+  pull_request:
+    paths: ["flatpak/**", ".github/workflows/flatpak.yml"]
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Attach the bundle to this release (a tag such as v0.2.0); empty to only build"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: flatpak/io.github.firepinn.DPS150Studio.yml
+          bundle: dps150-studio-x86_64.flatpak
+          cache-key: flatpak-builder-${{ github.sha }}
+          upload-artifact: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: dps150-studio-x86_64.flatpak
+
+  attach:
+    if: github.event_name == 'workflow_dispatch' && inputs.release != ''
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The manifest builds this release
+        run: |
+          grep -qx "        tag: $TAG" flatpak/io.github.firepinn.DPS150Studio.yml || {
+            echo "flatpak/io.github.firepinn.DPS150Studio.yml does not build $TAG"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: flatpak
+      - name: Attach the bundle and its checksum
+        run: |
+          set -eu
+          f="dps150-studio-${TAG#v}-x86_64.flatpak"
+          mv dps150-studio-x86_64.flatpak "$f"
+          gh release download "$TAG" -p SHA256SUMS
+          grep -v '\.flatpak$' SHA256SUMS > sums || true
+          sha256sum "$f" >> sums
+          mv sums SHA256SUMS
+          gh release upload "$TAG" "$f" SHA256SUMS --clobber

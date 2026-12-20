@@ -49,13 +49,21 @@ jobs:
             dps150-studio-*.tar.gz
             dps150-studio-*.AppImage
 
+  # The Flatpak bundle, built from the manifest the way Flathub builds it.
+  flatpak:
+    uses: ./.github/workflows/flatpak.yml
+
   publish:
-    needs: build
+    needs: [build, flatpak]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: downloads
+      - uses: actions/download-artifact@v4
+        with:
+          name: flatpak
+      - run: mv dps150-studio-x86_64.flatpak "dps150-studio-${GITHUB_REF_NAME#v}-x86_64.flatpak"
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install --locked zipsign@0.3.0
       # The program installs an update only when its archive carries a
@@ -69,11 +77,12 @@ jobs:
           echo "$UPDATE_SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/update.key"
           for f in dps150-studio-*.tar.gz; do zipsign sign tar "$f" "$RUNNER_TEMP/update.key"; done
           rm "$RUNNER_TEMP/update.key"
-          sha256sum dps150-studio-*.tar.gz dps150-studio-*.AppImage > SHA256SUMS
+          sha256sum dps150-studio-*.tar.gz dps150-studio-*.AppImage dps150-studio-*.flatpak > SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
           files: |
             dps150-studio-*.tar.gz
             dps150-studio-*.AppImage
+            dps150-studio-*.flatpak
             SHA256SUMS

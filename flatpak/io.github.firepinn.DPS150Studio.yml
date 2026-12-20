@@ -2,6 +2,9 @@ app-id: io.github.firepinn.DPS150Studio
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
+# The Rust toolchain, for the build only.
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
 command: dps150-studio
 finish-args:
   # The DPS-150 is a USB CDC serial device: its /dev/ttyACM* node needs a
@@ -13,24 +16,23 @@ finish-args:
   - --socket=fallback-x11
   - --share=ipc
 modules:
-  - name: rust
-    buildsystem: simple
-    build-commands:
-      - tar -xzf rust.tar.gz -C /opt --strip-components=1
-      - install -Dm644 /opt/COPYRIGHT /app/share/licenses/io.github.firepinn.DPS150Studio/rust/COPYRIGHT
-      - install -Dm644 /opt/LICENSE-APACHE /app/share/licenses/io.github.firepinn.DPS150Studio/rust/LICENSE-APACHE
-      - install -Dm644 /opt/LICENSE-MIT /app/share/licenses/io.github.firepinn.DPS150Studio/rust/LICENSE-MIT
-    sources:
-      - type: archive
-        url: https://static.rust-lang.org/dist/rust-1.95.0-x86_64-unknown-linux-gnu.tar.gz
-        sha256: a47ac940abd12399d59ad15c877e7113fa35f2b9ec7e6a8a045d4fd8b9741dea
   - name: dps150-studio
     buildsystem: simple
+    # The crates come from cargo-sources.json (generated from Cargo.lock by
+    # flatpak-cargo-generator); the build has no network.
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/dps150-studio/cargo
+        CARGO_NET_OFFLINE: 'true'
     build-commands:
-      - export PATH=/opt/bin:$PATH
-      - cargo build --release --locked -p dps150-studio
+      - cargo --offline fetch --manifest-path Cargo.toml --verbose
+      - cargo --offline build --release --locked -p dps150-studio
       - install -Dm755 target/release/dps150-studio /app/bin/dps150-studio
       - install -Dm644 packaging/linux/dps150-studio.desktop
+        /app/share/applications/io.github.firepinn.DPS150Studio.desktop
+      # The icons are installed under the app ID; the menu entry names them so.
+      - desktop-file-edit --set-icon=io.github.firepinn.DPS150Studio
         /app/share/applications/io.github.firepinn.DPS150Studio.desktop
       - install -Dm644 crates/dps150-studio/assets/icon/icon.svg
         /app/share/icons/hicolor/scalable/apps/io.github.firepinn.DPS150Studio.svg
@@ -43,3 +45,4 @@ modules:
       - type: git
         url: https://github.com/firepinn/dps150-studio
         tag: v0.2.0
+      - cargo-sources.json
