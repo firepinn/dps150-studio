@@ -18,13 +18,14 @@ path = "src/main.rs"
 
 [dependencies]
 dps150-protocol = { path = "../dps150-protocol" }
+dps150-device = { path = "../dps150-device" }
+dps150-mcp = { path = "../dps150-mcp" }
 eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "persistence"] }
 egui = "0.38"
 egui_plot = "0.39"
 egui_extras = "0.38"
 rust-i18n = "4"
 sys-locale = "0.3"
-serialport = "4.10"
 rust_xlsxwriter = "0.105"
 image = { version = "0.25", default-features = false, features = ["png"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -32,7 +33,13 @@ serde = { version = "1", features = ["derive"] }
 rfd = "0.17"
 self_update = { version = "1.3", default-features = false, features = ["ureq", "rustls", "github", "archive-tar", "compression-tar-gz", "archive-zip", "compression-zip-deflate", "signatures", "checksums"] }
 
+# The console for `dps150-studio mcp` typed in a terminal (src/console.rs).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
+
 [dev-dependencies]
+dps150-device = { path = "../dps150-device", features = ["testing"] }
+serialport = "4.10"
 # Builds and signs release archives for the updater's test, the way the
 # release workflow does; self_update already depends on all three.
 flate2 = "1"

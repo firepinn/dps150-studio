@@ -55,5 +55,5 @@ jobs:
         run: cargo deny --workspace check licenses
       - name: The license list in the app is current
         run: |
-          cargo about generate --workspace --locked --fail -c about.toml tools/licenses.hbs -o crates/dps150-studio/licenses/rust-libraries.txt
+          cargo about generate --locked --fail -c about.toml -m crates/dps150-studio/Cargo.toml tools/licenses.hbs -o crates/dps150-studio/licenses/rust-libraries.txt
           git diff --exit-code crates/dps150-studio/licenses/rust-libraries.txt

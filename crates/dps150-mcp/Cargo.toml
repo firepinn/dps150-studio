@@ -1,0 +1,31 @@
+[package]
+name = "dps150-mcp"
+description = "The Model Context Protocol server of DPS150 Studio (dps150-studio mcp), for the FNIRSI DPS-150"
+keywords = ["dps150", "fnirsi", "power-supply", "mcp", "lab"]
+categories = ["hardware-support", "science"]
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+dps150-device = { path = "../dps150-device", features = ["schemars"] }
+dps150-protocol = { path = "../dps150-protocol" }
+rmcp = { version = "3.16", default-features = false, features = ["server", "macros", "transport-io"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+# preserve_order: setup leaves the keys of a client's config file in their order.
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std", "sync", "time"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+dps150-device = { path = "../dps150-device", features = ["schemars", "testing"] }
+rmcp = { version = "3.16", default-features = false, features = ["client", "server", "macros", "transport-io"] }
+
+[lints]
+workspace = true

@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! DPS150 Studio: desktop control for the FNIRSI DPS-150 bench power supply.
 //! An independent project, not made or endorsed by FNIRSI.
+//!
+//! `dps150-studio` opens the window; `dps150-studio mcp` serves the Model
+//! Context Protocol on stdio for AI agents instead (see the `dps150-mcp`
+//! crate), so both come and update as one program.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod app;
-mod device;
+mod console;
 mod export;
 mod licenses;
-mod serial;
 mod theme;
 mod update;
 mod widgets;
@@ -72,7 +75,22 @@ fn icon() -> egui::IconData {
     }
 }
 
-fn main() -> eframe::Result {
+fn main() -> std::process::ExitCode {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("mcp") {
+        console::use_parent_console();
+        return dps150_mcp::run(args);
+    }
+    match window() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{NAME}: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn window() -> eframe::Result {
     let viewport = egui::ViewportBuilder::default()
         .with_title(NAME)
         .with_app_id(APP_ID)

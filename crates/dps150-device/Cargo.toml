@@ -1,0 +1,31 @@
+[package]
+name = "dps150-device"
+description = "Serial link to the FNIRSI DPS-150, and the control endpoint DPS150 Studio shares with other programs"
+keywords = ["dps150", "fnirsi", "power-supply", "serial"]
+categories = ["hardware-support"]
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+schemars = ["dep:schemars"]
+# A simulated DPS-150 on a pseudo-terminal, for the tests of this and the
+# other crates (Unix only).
+testing = []
+
+[dependencies]
+dps150-protocol = { path = "../dps150-protocol" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+getrandom = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serialport = "4.10"
+schemars = { version = "1", optional = true }
+
+[lints]
+workspace = true

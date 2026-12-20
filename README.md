@@ -32,6 +32,9 @@ or supported by FNIRSI.
 - English, 中文, Deutsch, Русский, Português, 日本語 and 한국어; it follows
   the system language and can be changed in the settings.
 - Updates itself from the GitHub releases, after you press **Install update**.
+- AI agents such as Claude Code can use the power supply through its MCP
+  server, `dps150-studio mcp`, with or without the window open (see
+  [AI agents](#ai-agents-mcp)).
 
 ## Status
 
@@ -103,6 +106,46 @@ Things to know when you have a load connected:
 - **Restart into update mode** asks for confirmation; the device then stops
   normal operation until it is updated or switched off and on.
 
+## AI agents (MCP)
+
+DPS150 Studio is also a [Model Context Protocol](https://modelcontextprotocol.io)
+server that lets an AI agent set, switch, measure and log the power supply
+and run sweeps and sequences: started as `dps150-studio mcp`, it serves MCP
+on stdio instead of opening a window. It is the same program, so it is
+installed and updated with it.
+
+```sh
+dps150-studio mcp setup
+```
+
+adds it, with the full path of the program, to each of Claude Code, Claude
+Desktop and Cursor that is installed (`--dry-run` shows what would change,
+`--remove` takes it out again). Any other MCP client takes it as a stdio
+server with the command `dps150-studio mcp`. **Settings › AI agents** shows that command with the
+full path of your install, ready to copy.
+
+It works with and without the window:
+
+- **DPS150 Studio open:** the agent's commands go through the window, which
+  carries them out on the device it has open. You see each change as it
+  happens, and the status bar shows *AI agent connected*. Turn this off
+  under **Settings › AI agents**.
+- **DPS150 Studio closed:** the MCP server opens the serial port itself. Only
+  one program can have the port open: while it does, the window cannot
+  connect until the agent calls `disconnect`.
+
+The window listens on a loopback port and writes that port, with a random
+token, to a file only your user can read (`$XDG_RUNTIME_DIR/dps150-studio/control.json`
+on Linux, `%LOCALAPPDATA%\dps150-studio\control.json` on Windows); a program
+needs the token to connect.
+
+The output powers real hardware, so the server can be held in:
+`--max-volts V` and `--max-amps A` refuse setpoints above those, whatever the
+device allows, and `--read-only` offers only the tools that read. Sweeps and
+sequences switch the output off when they end, unless told otherwise. See
+[`crates/dps150-mcp/README.md`](crates/dps150-mcp/README.md) for the tools and
+options.
+
 ## Build from source
 
 You need Rust (see `rust-version` in `Cargo.toml`). On Linux, also:
@@ -134,7 +177,11 @@ tools/dev.sh cargo build --release
 - `crates/dps150-protocol` — the serial protocol: frames, checksums, and a
   decoder that reassembles the device's byte stream into typed reports. No
   I/O, no UI.
+- `crates/dps150-device` — the device over its serial port (setpoints,
+  readings, sweeps, sequences), and the control endpoint through which other
+  programs drive it while the window has it open. No UI.
 - `crates/dps150-studio` — the app (egui/eframe).
+- `crates/dps150-mcp` — the MCP server for AI agents (`dps150-studio mcp`).
 - `tools/sim_dps150.py` — a simulated DPS-150 on a pseudo-terminal, for
   trying the app without hardware.
 - `packaging/linux` — desktop entry and install script.

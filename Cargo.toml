@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/dps150-protocol", "crates/dps150-studio"]
+members = ["crates/dps150-protocol", "crates/dps150-device", "crates/dps150-studio", "crates/dps150-mcp"]
 
 [workspace.package]
 version = "0.1.1"
@@ -11,7 +11,9 @@ authors = ["firepinn"]
 repository = "https://github.com/firepinn/dps150-studio"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# Denied everywhere; the one exception is dps150-studio's console.rs (two
+# Win32 calls, documented there).
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

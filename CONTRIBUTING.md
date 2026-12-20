@@ -12,7 +12,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-The device tests run against a pseudo-terminal and only run on Unix. To try
+The device and MCP tests run against a simulated DPS-150 on a
+pseudo-terminal (`dps150-device`'s `testing` feature) and only run on Unix. To try
 the app without a power supply, run the simulator on one end of a pty pair
 and connect the app to the other:
 
@@ -21,6 +22,10 @@ socat pty,raw,echo=0,link=/tmp/ttyDPS pty,raw,echo=0,link=/tmp/ttySIM &
 python3 tools/sim_dps150.py /tmp/ttySIM 8      # an 8 Ω load
 cargo run -p dps150-studio                     # then connect to /tmp/ttyDPS
 ```
+
+To try the MCP server by hand, `npx @modelcontextprotocol/inspector
+target/debug/dps150-studio mcp` lists its tools and calls them. Point it at the
+simulator with `--port /tmp/ttyDPS --direct`.
 
 ## Protocol changes
 

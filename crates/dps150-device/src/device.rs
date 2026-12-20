@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The DPS-150 as the app sees it: the link, the values it reports, and the
-//! commands, sweeps and sequences that drive it. No UI here; the window calls
-//! [`Device::tick`] every frame and reads the state.
+//! The DPS-150 as a program sees it: the link, the values it reports, and the
+//! commands, sweeps and sequences that drive it. No UI here; its owner calls
+//! [`Device::tick`] regularly (the window does it every frame) and reads the
+//! state.
 //!
 //! Connecting opens a session and asks for the device's full status. The
 //! device counts as online only once that status has arrived, so every
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 pub use dps150_protocol::{Limit, Protection as Trip};
 
+use crate::Waker;
 use crate::serial::Serial;
 
 /// Trace points kept (hours at the device's reporting rate).
@@ -225,14 +227,19 @@ pub struct Device {
     pub records: Vec<Record>,
     pub sweep: Option<SweepRun>,
     pub seq: SeqRun,
+    /// Output readings and full statuses received since connecting, so a
+    /// reader can wait for fresh values.
+    pub output_reports: u64,
+    pub status_reports: u64,
     last_second: Instant,
 }
 
 impl Device {
-    pub fn new(wake: Option<egui::Context>) -> Device {
+    /// `wake` is called from the serial reader thread when bytes arrive.
+    pub fn new(wake: Option<Waker>) -> Device {
         let mut serial = Serial::new();
-        if let Some(c) = wake {
-            serial.set_waker(c);
+        if let Some(w) = wake {
+            serial.set_waker(w);
         }
         Device {
             serial,
@@ -246,6 +253,8 @@ impl Device {
             records: Vec::new(),
             sweep: None,
             seq: SeqRun::default(),
+            output_reports: 0,
+            status_reports: 0,
             last_second: Instant::now(),
         }
     }
@@ -274,6 +283,8 @@ impl Device {
         }
         self.decoder = Decoder::new();
         self.r = Readings::default();
+        self.output_reports = 0;
+        self.status_reports = 0;
         self.serial.send(&proto::open_session());
         if let Some(f) = proto::set_baud(baud) {
             self.serial.send(&f);
@@ -380,6 +391,18 @@ impl Device {
             self.set_voltage(v);
             self.set_current(a);
         }
+    }
+
+    /// Asks the device for its full status again.
+    pub fn request_status(&mut self) {
+        if self.online() {
+            self.serial.send(&proto::read(proto::reg::STATUS));
+        }
+    }
+
+    /// A sweep or sequence is running (or paused) and drives the setpoints.
+    pub fn busy(&self) -> bool {
+        self.sweep.is_some() || self.seq.state != SeqState::Idle
     }
 
     /// Restarts the device into its USB-drive firmware update mode.
@@ -688,6 +711,7 @@ impl Device {
             Report::InputVoltage(v) => r.input_v = v,
             Report::Output(v, a, w) => {
                 (r.out_v, r.out_a, r.out_w) = (v, a, w);
+                self.output_reports += 1;
                 self.sample(v, a, now);
             }
             Report::Temperature(t) => r.temp_c = t,
@@ -732,6 +756,7 @@ impl Device {
             r.max_a = s.max_current;
         }
         self.protection(s.protection);
+        self.status_reports += 1;
         if matches!(self.link, Link::Probing { .. }) {
             self.link = Link::Online;
             self.notices.push_back(Notice::Connected);

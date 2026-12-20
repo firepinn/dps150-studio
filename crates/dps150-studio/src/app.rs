@@ -3,8 +3,13 @@
 //! sequence tabs, the status line and the settings sheet.
 
 use std::borrow::Cow;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use dps150_device::control::Request;
+use dps150_device::endpoint::{self, Endpoint, Event};
+use dps150_device::{Device, Limit, Link, Notice, SeqState, Step, SweepPlan, Trip, Waker};
 use dps150_protocol::BAUD_RATES;
 use egui::{
     Align, Align2, Color32, CornerRadius, DragValue, Frame, Id, Key, Layout, Margin, RichText,
@@ -15,7 +20,6 @@ use egui_plot::{HLine, HoverPosition, Line, LineStyle, Plot, PlotPoints};
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
-use crate::device::{Device, Limit, Link, Notice, SeqState, Step, SweepPlan, Trip};
 use crate::theme::{self, AMBER, CANVAS, COOL, FAINT, FAULT, FIELD, INK, MUTED, RULE};
 use crate::update::{self, Updater};
 use crate::widgets::{self, AMPS, Lit, Reading, VOLTS, WATTS};
@@ -46,6 +50,9 @@ pub struct Settings {
     pub check_updates: bool,
     /// When that was last done, in seconds since 1970.
     pub last_update_check: u64,
+    /// Let programs on this computer, such as AI agents through `dps150-studio mcp`,
+    /// drive the device while the window has it open.
+    pub agent_control: bool,
 }
 
 impl Default for Settings {
@@ -82,6 +89,7 @@ impl Default for Settings {
             tab: Tab::Trace,
             check_updates: true,
             last_update_check: 0,
+            agent_control: true,
         }
     }
 }
@@ -108,6 +116,20 @@ pub struct App {
     restart: bool,
     toasts: Vec<Toast>,
     follow: bool,
+    agents: Agents,
+}
+
+/// The control endpoint other programs drive the device through.
+#[derive(Default)]
+struct Agents {
+    /// Where to announce it; none in tests, which then run without it.
+    file: Option<PathBuf>,
+    wake: Option<Waker>,
+    endpoint: Option<Endpoint>,
+    /// Why it could not start; cleared when the setting is switched off.
+    error: Option<String>,
+    /// The programs connected, by the name they gave.
+    attached: Vec<String>,
 }
 
 fn trip_name(t: Trip) -> Cow<'static, str> {
@@ -150,6 +172,8 @@ impl App {
             .and_then(|st| eframe::get_value(st, eframe::APP_KEY))
             .unwrap_or_default();
         let mut app = App::with(Some(cc.egui_ctx.clone()), s);
+        app.agents.file = endpoint::default_discovery_path();
+        app.sync_agents();
         app.daily_update_check(&cc.egui_ctx);
         app
     }
@@ -171,8 +195,9 @@ impl App {
                 .as_deref()
                 .unwrap_or_else(|| crate::system_language()),
         );
+        let wake: Option<Waker> = ctx.map(|c| -> Waker { Arc::new(move || c.request_repaint()) });
         let mut app = App {
-            dev: Device::new(ctx),
+            dev: Device::new(wake.clone()),
             s,
             ports: Vec::new(),
             settings_open: false,
@@ -183,6 +208,10 @@ impl App {
             restart: false,
             toasts: Vec::new(),
             follow: true,
+            agents: Agents {
+                wake,
+                ..Default::default()
+            },
         };
         app.refresh_ports();
         app
@@ -198,6 +227,54 @@ impl App {
             && let Some(first) = self.ports.first()
         {
             self.s.port = first.clone();
+        }
+    }
+
+    /// Starts or stops the control endpoint to follow the setting.
+    fn sync_agents(&mut self) {
+        let a = &mut self.agents;
+        if !self.s.agent_control {
+            a.endpoint = None;
+            a.error = None;
+            a.attached.clear();
+            return;
+        }
+        let Some(file) = &a.file else { return };
+        if a.endpoint.is_some() || a.error.is_some() {
+            return;
+        }
+        let server = format!("{} {}", crate::NAME, crate::VERSION);
+        match Endpoint::start(file, &server, a.wake.clone()) {
+            Ok(e) => a.endpoint = Some(e),
+            Err(e) => a.error = Some(e.to_string()),
+        }
+    }
+
+    /// Carries out what connected programs asked for.
+    fn serve_agents(&mut self) {
+        self.sync_agents();
+        let Some(endpoint) = &self.agents.endpoint else {
+            return;
+        };
+        for event in endpoint.serve(&mut self.dev) {
+            match event {
+                Event::Attached { client } => {
+                    self.toast(t!("agents.note_attached", client = client), false);
+                    self.agents.attached.push(client);
+                }
+                Event::Detached { client } => {
+                    if let Some(i) = self.agents.attached.iter().position(|c| *c == client) {
+                        self.agents.attached.remove(i);
+                    }
+                    self.toast(t!("agents.note_detached", client = client), false);
+                }
+                // The connection bar shows the port an agent connected to.
+                Event::Handled(Request::Connect { port, baud }) if self.dev.port_name() == port => {
+                    self.s.port = port;
+                    self.s.baud = baud;
+                }
+                Event::Handled(_) => {}
+            }
         }
     }
 
@@ -221,6 +298,7 @@ impl App {
     pub fn frame(&mut self, ui: &mut Ui) {
         let steps = self.s.steps.clone();
         self.dev.tick(&steps);
+        self.serve_agents();
         self.take_notices();
         self.updater.poll();
         let ctx = ui.ctx().clone();
@@ -417,6 +495,17 @@ impl App {
                 );
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if let Some(client) = self.agents.attached.first() {
+                    ui.label(
+                        RichText::new(t!("agents.badge"))
+                            .font(theme::label_strong(12.5))
+                            .color(AMBER),
+                    )
+                    .on_hover_text(client.as_str());
+                    ui.add_space(10.0);
+                    widgets::rule(ui, true);
+                    ui.add_space(10.0);
+                }
                 if let update::State::Available { version } = &self.updater.state {
                     let badge = egui::Button::new(
                         RichText::new(t!("upd.badge", version = version))
@@ -1273,6 +1362,57 @@ impl App {
         ui.checkbox(&mut self.s.check_updates, t!("upd.auto"));
     }
 
+    /// Whether programs on this computer may drive the device, and how.
+    fn agent_settings(&mut self, ui: &mut Ui) {
+        ui.label(heading(t!("agents.title")));
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(t!("agents.text"))
+                .font(theme::label(13.5))
+                .color(MUTED),
+        );
+        ui.add_space(4.0);
+        ui.checkbox(&mut self.s.agent_control, t!("agents.allow"));
+        // The same program serves MCP: `dps150-studio mcp`.
+        let exe = std::env::current_exe()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| crate::APP_ID.to_owned());
+        let exe = if exe.contains(' ') {
+            format!("\"{exe}\"")
+        } else {
+            exe
+        };
+        let command = format!("{exe} mcp");
+        ui.add_space(6.0);
+        ui.label(muted(t!("agents.command")));
+        ui.label(RichText::new(&command).font(theme::mono(13.0)).color(INK));
+        ui.horizontal(|ui| {
+            if ui.button(t!("agents.copy")).clicked() {
+                ui.ctx().copy_text(command.clone());
+                self.toast(t!("agents.copied"), false);
+            }
+            if ui.button(t!("agents.copy_claude")).clicked() {
+                ui.ctx()
+                    .copy_text(format!("claude mcp add dps150 -- {command}"));
+                self.toast(t!("agents.copied"), false);
+            }
+        });
+        let a = &self.agents;
+        let (text, color) = if !self.s.agent_control {
+            return;
+        } else if let Some(e) = &a.error {
+            (t!("agents.failed", error = e), FAULT)
+        } else if !a.attached.is_empty() {
+            (
+                t!("agents.attached", clients = a.attached.join(", ")),
+                AMBER,
+            )
+        } else {
+            (t!("agents.waiting"), FAINT)
+        };
+        ui.label(RichText::new(text).font(theme::label(12.5)).color(color));
+    }
+
     /// The last word before the device leaves normal operation.
     fn confirm_update_mode(&mut self, ctx: &egui::Context) {
         let modal = egui::Modal::new(Id::unique("confirm-update")).frame(
@@ -1406,6 +1546,8 @@ impl App {
                             }
                             ui.end_row();
                         });
+                    section(ui);
+                    self.agent_settings(ui);
                     section(ui);
                     ui.label(heading(t!("settings.language")));
                     ui.add_space(4.0);
@@ -1602,6 +1744,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.agents.endpoint = None;
         self.dev.disconnect();
         if self.restart {
             // Only returns when the new version could not be started.
