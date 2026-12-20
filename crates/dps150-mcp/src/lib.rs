@@ -167,15 +167,26 @@ fn setup_command(args: impl IntoIterator<Item = String>) -> ExitCode {
         eprintln!("dps150-studio mcp setup: server options: {why}");
         return ExitCode::from(2);
     }
-    let exe = match std::env::current_exe() {
-        Ok(p) => p,
+    let launcher = match setup::Launcher::of_this_program() {
+        Ok(l) => l,
         Err(e) => {
             eprintln!("dps150-studio mcp setup: cannot tell where this program is: {e}");
             return ExitCode::FAILURE;
         }
     };
-    let outcomes = setup::run(&o, &exe, &setup::Home::of_this_user());
-    if setup::report(&o, &outcomes) {
+    if launcher.sandboxed {
+        // The clients live outside the sandbox; say what to run there.
+        let command = launcher.command_line(&o.server_args);
+        println!(
+            "Inside the Flatpak this cannot reach your AI clients. Add the server\n\
+             from a terminal instead, for Claude Code with:\n\n  \
+             claude mcp add --scope user dps150 -- {command}\n\n\
+             or in any other client as the command: {command}"
+        );
+        return ExitCode::SUCCESS;
+    }
+    let outcomes = setup::run(&o, &launcher, &setup::Home::of_this_user());
+    if setup::report(&o, &launcher, &outcomes) {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

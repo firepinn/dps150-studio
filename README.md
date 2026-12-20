@@ -109,20 +109,54 @@ Things to know when you have a load connected:
 ## AI agents (MCP)
 
 DPS150 Studio is also a [Model Context Protocol](https://modelcontextprotocol.io)
-server that lets an AI agent set, switch, measure and log the power supply
-and run sweeps and sequences: started as `dps150-studio mcp`, it serves MCP
-on stdio instead of opening a window. It is the same program, so it is
-installed and updated with it.
+server: an AI agent such as Claude Code can read, set, switch, measure and log
+the power supply and run sweeps and sequences. Started as
+`dps150-studio mcp`, the program serves MCP on stdio instead of opening a
+window. It is the same program, so it is installed and updated with the app.
+
+### Set it up
+
+Run the setup once, from the install you use:
 
 ```sh
-dps150-studio mcp setup
+dps150-studio mcp setup                        # installed with install.sh
+./dps150-studio-<version>-x86_64.AppImage mcp setup   # AppImage
 ```
 
-adds it, with the full path of the program, to each of Claude Code, Claude
-Desktop and Cursor that is installed (`--dry-run` shows what would change,
-`--remove` takes it out again). Any other MCP client takes it as a stdio
-server with the command `dps150-studio mcp`. **Settings › AI agents** shows that command with the
-full path of your install, ready to copy.
+It adds a server named `dps150` that starts this program (by its full path,
+or the AppImage file) to each of these clients you have:
+
+| Client | Where |
+| --- | --- |
+| Claude Code | your user settings, through `claude mcp add --scope user` |
+| Claude Desktop | `claude_desktop_config.json` |
+| Cursor | `~/.cursor/mcp.json` |
+
+Restart Claude Desktop or Cursor, or start a new Claude Code session, and ask
+the agent for the power supply's status. Options:
+
+```sh
+dps150-studio mcp setup --dry-run                  # show what would change
+dps150-studio mcp setup --client claude-code       # only this client
+dps150-studio mcp setup -- --max-volts 12 --max-amps 1   # hold the agent in
+dps150-studio mcp setup --remove                   # take it out again
+```
+
+Run it again after moving the program or the AppImage. In a JSON file only
+the `dps150` entry changes; the file as it was is kept as `.bak`.
+
+**Flatpak.** The sandbox keeps setup away from your clients, so add the
+server from a terminal:
+
+```sh
+claude mcp add --scope user dps150 -- flatpak run io.github.firepinn.DPS150Studio mcp
+```
+
+**Other clients, or by hand.** Any MCP client takes it as a stdio server:
+the command `dps150-studio` with the argument `mcp`. **Settings › AI agents**
+shows the exact command for your install, with buttons to copy it.
+
+### How it reaches the device
 
 It works with and without the window:
 

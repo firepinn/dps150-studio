@@ -37,6 +37,11 @@ dps150-studio mcp setup -- --max-volts 12 --max-amps 1   # with server options
 dps150-studio mcp setup --remove                     # take it out again
 ```
 
+From an AppImage, run the AppImage file with `mcp setup`; the clients then
+start that file. A Flatpak cannot reach the clients from its sandbox, so
+there `mcp setup` prints the command to add by hand:
+`flatpak run io.github.firepinn.DPS150Studio mcp`.
+
 Any other MCP client takes it as a stdio server: the command
 `dps150-studio` with the arguments `mcp` and any options. **Settings › AI
 agents** in the window shows that command with the full path, ready to copy.

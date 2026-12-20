@@ -1374,15 +1374,9 @@ impl App {
         ui.add_space(4.0);
         ui.checkbox(&mut self.s.agent_control, t!("agents.allow"));
         // The same program serves MCP: `dps150-studio mcp`.
-        let exe = std::env::current_exe()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|_| crate::APP_ID.to_owned());
-        let exe = if exe.contains(' ') {
-            format!("\"{exe}\"")
-        } else {
-            exe
-        };
-        let command = format!("{exe} mcp");
+        let command = dps150_mcp::setup::Launcher::of_this_program()
+            .map(|l| l.command_line(&[]))
+            .unwrap_or_else(|_| format!("{} mcp", crate::APP_ID));
         ui.add_space(6.0);
         ui.label(muted(t!("agents.command")));
         ui.label(RichText::new(&command).font(theme::mono(13.0)).color(INK));
@@ -1393,7 +1387,7 @@ impl App {
             }
             if ui.button(t!("agents.copy_claude")).clicked() {
                 ui.ctx()
-                    .copy_text(format!("claude mcp add dps150 -- {command}"));
+                    .copy_text(format!("claude mcp add --scope user dps150 -- {command}"));
                 self.toast(t!("agents.copied"), false);
             }
         });

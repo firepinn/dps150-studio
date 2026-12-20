@@ -123,17 +123,83 @@ pub enum Outcome {
     Failed(String),
 }
 
-/// Sets up (or removes) the server in the clients `o` names, for the
-/// program at `exe`. `home` is where the clients keep their files.
-pub fn run(o: &Options, exe: &Path, home: &Home) -> Vec<(ClientKind, Outcome)> {
+/// How a client starts this program: the command, and the arguments that
+/// come before `mcp`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launcher {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    /// Inside a Flatpak: the clients and their files are out of reach, so
+    /// setup can only say what to run.
+    pub sandboxed: bool,
+}
+
+impl Launcher {
+    /// The program at `path`, started directly.
+    pub fn at(path: impl Into<PathBuf>) -> Launcher {
+        Launcher {
+            program: path.into(),
+            args: Vec::new(),
+            sandboxed: false,
+        }
+    }
+
+    /// This program as it was installed: `flatpak run <id>` in a Flatpak,
+    /// the AppImage file (not its temporary mount) in an AppImage, else the
+    /// executable itself.
+    pub fn of_this_program() -> std::io::Result<Launcher> {
+        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+        if let Some(id) = var("FLATPAK_ID") {
+            return Ok(Launcher {
+                program: "flatpak".into(),
+                args: vec!["run".into(), id.to_string_lossy().into_owned()],
+                sandboxed: true,
+            });
+        }
+        if let Some(image) = var("APPIMAGE").map(PathBuf::from)
+            && image.is_file()
+        {
+            return Ok(Launcher::at(image));
+        }
+        std::env::current_exe().map(Launcher::at)
+    }
+
+    /// The arguments a client passes: these, `mcp`, then `server_args`.
+    pub fn mcp_args(&self, server_args: &[String]) -> Vec<String> {
+        let mut a = self.args.clone();
+        a.push("mcp".into());
+        a.extend(server_args.iter().cloned());
+        a
+    }
+
+    /// The whole command line, quoted where a word has a space, for people
+    /// to copy.
+    pub fn command_line(&self, server_args: &[String]) -> String {
+        std::iter::once(self.program.display().to_string())
+            .chain(self.mcp_args(server_args))
+            .map(|w| {
+                if w.contains(' ') {
+                    format!("\"{w}\"")
+                } else {
+                    w
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+/// Sets up (or removes) the server in the clients `o` names, started by
+/// `launcher`. `home` is where the clients keep their files.
+pub fn run(o: &Options, launcher: &Launcher, home: &Home) -> Vec<(ClientKind, Outcome)> {
+    let exe = launcher.program.as_path();
     let all = o.clients.is_empty();
     let chosen = if all {
         ClientKind::ALL.to_vec()
     } else {
         o.clients.clone()
     };
-    let mut args = vec!["mcp".to_owned()];
-    args.extend(o.server_args.iter().cloned());
+    let args = launcher.mcp_args(&o.server_args);
     chosen
         .into_iter()
         .map(|c| {
@@ -374,7 +440,7 @@ pub fn edit_config(
 }
 
 /// Prints the outcomes; true when none failed.
-pub fn report(o: &Options, outcomes: &[(ClientKind, Outcome)]) -> bool {
+pub fn report(o: &Options, launcher: &Launcher, outcomes: &[(ClientKind, Outcome)]) -> bool {
     let mut ok = true;
     let mut any = false;
     for (c, outcome) in outcomes {
@@ -393,9 +459,8 @@ pub fn report(o: &Options, outcomes: &[(ClientKind, Outcome)]) -> bool {
     }
     if !any && ok && !o.remove && o.clients.is_empty() {
         println!(
-            "No AI client found. Add the server by hand as the command: {} mcp",
-            std::env::current_exe()
-                .map_or_else(|_| "dps150-studio".into(), |p| p.display().to_string())
+            "No AI client found. Add the server by hand as the command: {}",
+            launcher.command_line(&o.server_args)
         );
     }
     ok
@@ -519,7 +584,7 @@ mod tests {
             path: Vec::new(),
         };
         std::fs::create_dir_all(dir.join("config/Claude")).unwrap();
-        let exe = Path::new("/usr/bin/dps150-studio");
+        let exe = &Launcher::at("/usr/bin/dps150-studio");
         let out = run(&opts(&["--", "--read-only"]), exe, &home);
         assert!(
             matches!(&out[0], (ClientKind::ClaudeCode, Outcome::Skipped(_))),
@@ -553,6 +618,28 @@ mod tests {
         )
         .unwrap();
         assert_eq!(v["mcpServers"]["dps150"]["type"], "stdio");
+    }
+
+    #[test]
+    fn a_flatpak_is_started_through_flatpak() {
+        let l = Launcher {
+            program: "flatpak".into(),
+            args: vec!["run".into(), "io.github.firepinn.DPS150Studio".into()],
+            sandboxed: true,
+        };
+        assert_eq!(
+            l.command_line(&["--max-volts".into(), "12".into()]),
+            "flatpak run io.github.firepinn.DPS150Studio mcp --max-volts 12"
+        );
+        let entry = server_entry(ClientKind::ClaudeDesktop, &l.program, &l.mcp_args(&[]));
+        assert_eq!(
+            entry,
+            json!({"command": "flatpak", "args": ["run", "io.github.firepinn.DPS150Studio", "mcp"]})
+        );
+        assert_eq!(
+            Launcher::at("/opt/My Apps/dps150-studio").command_line(&[]),
+            "\"/opt/My Apps/dps150-studio\" mcp"
+        );
     }
 
     #[test]
@@ -607,7 +694,7 @@ mod tests {
             config: None,
             path: vec![dir.clone()],
         };
-        let exe = Path::new("/opt/dps150-studio");
+        let exe = &Launcher::at("/opt/dps150-studio");
         let out = run(&opts(&["--client", "claude-code"]), exe, &home);
         assert!(matches!(&out[0].1, Outcome::Done(_)), "{out:?}");
         let out = run(&opts(&["--client", "claude-code", "--remove"]), exe, &home);
