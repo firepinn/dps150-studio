@@ -132,6 +132,19 @@ fn a_header_byte_at_the_end_waits_for_the_next_read() {
 }
 
 #[test]
+fn a_checksum_like_a_header_byte_ends_its_frame() {
+    // DB 01 14: register + length + payload = 0xF0, the header byte. A real
+    // DPS-150 sends such frames.
+    let f = device(reg::OUTPUT_ENABLE, &[0x14]);
+    assert_eq!(f.last(), Some(&DEVICE));
+    let mut d = Decoder::new();
+    assert_eq!(d.push(&f), [Report::OutputOn(true)]);
+    let next = device(reg::TEMPERATURE, &30.5f32.to_le_bytes());
+    assert_eq!(d.push(&next), [Report::Temperature(30.5)]);
+    assert_eq!(d.dropped(), 0);
+}
+
+#[test]
 fn short_payloads_are_not_misread() {
     let mut d = Decoder::new();
     assert_eq!(

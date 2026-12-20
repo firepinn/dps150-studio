@@ -173,8 +173,10 @@ impl Decoder {
                 .position(|w| w == [DEVICE, kind::READ])
                 .map(|i| at + i)
             else {
-                // Keep a trailing header byte: its second byte may be on its way.
-                let keep = usize::from(self.buf.last() == Some(&DEVICE));
+                // Keep a trailing header byte: its second byte may be on its
+                // way. Not one already read as part of a frame, such as a
+                // checksum that happens to be 0xF0.
+                let keep = usize::from(at < self.buf.len() && self.buf.last() == Some(&DEVICE));
                 let drop_to = self.buf.len() - keep;
                 self.dropped += (drop_to - at) as u64;
                 at = drop_to;
